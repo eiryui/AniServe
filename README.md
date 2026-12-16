@@ -12,7 +12,7 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-read--only-2a6cff?style=for-the-badge&logo=postgresql&logoColor=white)](#the-database)
 [![License: MIT](https://img.shields.io/badge/license-MIT-ffd45e?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) · [Docker](#docker) · [Configuration](#configuration) · [The database](#the-database) · [Endpoints](#endpoint-reference) · [Testing](#testing) · [Troubleshooting](#troubleshooting)
+[Demo](#demo) · [Quickstart](#quickstart) · [Docker](#docker) · [Configuration](#configuration) · [The database](#the-database) · [Endpoints](#endpoint-reference) · [Testing](#testing) · [Troubleshooting](#troubleshooting)
 
 **Made by [AziF](https://github.com/az4if)**
 
@@ -44,6 +44,15 @@ AniServe does **not** fill the database, it only reads it. Restore a dump first,
 | **Compression** | Brotli with a gzip fallback. |
 | **Resilient startup** | If the database is not reachable yet, AniServe keeps retrying in the background instead of serving `503` until you restart it. |
 | **Docs built in** | A landing page with a live poster shelf and an endpoint reference, plus Swagger UI and ReDoc. |
+
+---
+
+## Demo
+
+Try it live: **[ani-serve.vercel.app](https://ani-serve.vercel.app/)**
+
+> [!IMPORTANT]
+> The demo is only for trying AniServe out. Its database is provided **as is** and **will not be updated**, so expect missing titles and outdated airing schedules, scores and rankings. Don't build your project on it. For current data, [deploy your own instance](#quickstart) with a [recent database dump](#get-the-database).
 
 ---
 
