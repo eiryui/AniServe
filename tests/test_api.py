@@ -1,7 +1,7 @@
 import pytest
 
 COLLECTIONS = ["/trending", "/popular", "/recent", "/upcoming", "/schedule"]
-SLIM_KEYS = {"id", "title", "coverImage", "studios", "format", "status", "genres", "tags", "isAdult", "startDate", "endDate"}
+SLIM_KEYS = {"id", "title", "coverImage", "studios", "format", "status", "genres", "isAdult", "startDate", "endDate"}
 
 
 def get(client, path, **params):
@@ -23,7 +23,8 @@ def test_collection_envelope_and_paging(client, path):
     assert body["hasNextPage"] == (body["total"] > 3)
     for item in body["results"]:
         assert SLIM_KEYS <= set(item)
-        assert "description" not in item and "characters" not in item and "relations" not in item
+        assert "tags" not in item and "characters" not in item and "relations" not in item
+        assert ("description" in item) == (path == "/schedule")  # only /schedule (and /spotlight) carry the description
         assert item["isAdult"] is False
 
 
@@ -197,7 +198,9 @@ def test_strict_shape_has_no_cover_colour_on_nested_titles(client, ids):
     for i in ids[:40]:
         for e in get(client, f"/info/{i}", isAdult="true").json()["relations"]["edges"]:
             assert set(e["node"]["coverImage"]) <= {"large"}
-    assert all("color" not in x["coverImage"] for x in get(client, "/trending", per_page=5).json()["results"])
+    # collection routes are the exception: they keep the cover colour for tinting cards
+    covers = [x["coverImage"] for x in get(client, "/trending", per_page=50).json()["results"]]
+    assert any("color" in c for c in covers) and all(set(c) <= {"large", "extraLarge", "color"} for c in covers)
 
 
 def test_aniserve_is_read_only(aniserve):
@@ -238,7 +241,7 @@ def test_landing_docs_and_static_routes(client):
     assert client.get("/favicon.ico").headers["content-type"] == "image/png"
     spec = client.get("/openapi.json").json()
     assert spec["info"]["title"] == "AniServe"
-    for path in ["/search", "/suggestions", "/filter", "/multi-search", "/trending", "/popular", "/recent", "/upcoming", "/spotlight", "/schedule", "/genres", "/tags", "/list", "/health",
+    for path in ["/search", "/suggestions", "/filter", "/multi-search", "/trending", "/popular", "/recent", "/upcoming", "/spotlight", "/schedule", "/schedule/today", "/schedule/thisweek", "/genres", "/tags", "/list", "/health",
                  "/info/{anilist_id}", "/anime/{anilist_id}/characters", "/anime/{anilist_id}/relations", "/anime/{anilist_id}/recommendations"]:
         assert path in spec["paths"], path
 
@@ -249,3 +252,54 @@ def test_every_documented_route_exists(client):
     src = client.get("/assets/endpoints.js").text
     for example in re.findall(r'example: "([^"]+)"', src):
         assert client.get(example).status_code in {200, 404}, example  # 404 only for ids a fresh database does not have
+
+
+def test_search_routes_keep_tags_and_cover_colour(client):
+    for path, params in [("/search", {"query": "the"}), ("/filter", {"q": "the"}), ("/multi-search", {"q": "the"})]:
+        items = get(client, path, per_page=5, **params).json()["results"]
+        assert items and all("tags" in x and "description" not in x for x in items), path
+        assert any("color" in x["coverImage"] for x in items), path
+
+
+def test_spotlight_only_has_titles_with_a_banner(client):
+    items = get(client, "/spotlight").json()["results"]
+    assert items and len(items) <= 10
+    assert all(x.get("bannerImage") for x in items)
+    assert all("description" in x and "tags" not in x for x in items) and any("color" in x["coverImage"] for x in items)
+    trending_all = get(client, "/trending", per_page=50).json()["results"]
+    assert any(not x.get("bannerImage") for x in trending_all)  # the fixture has banner-less trending titles, so the filter has something to skip
+    trending = [x["id"] for x in trending_all]
+    ids = [x["id"] for x in items]
+    assert ids == [i for i in trending if i in ids]  # still in trending order
+
+
+def test_schedule_windows(client):
+    import time
+    full = get(client, "/schedule", per_page=50).json()
+    today = get(client, "/schedule/today", per_page=50).json(); week = get(client, "/schedule/thisweek", per_page=50).json()
+    assert list(today) == list(week) == list(full)
+    ids = lambda b: [x["id"] for x in b["results"]]
+    assert set(ids(today)) <= set(ids(week)) <= set(ids(full)) and today["total"] <= week["total"] <= full["total"]
+    now = time.time()
+    assert all(now < x["airingAt"] <= now + 86400 + 14 * 3600 for x in today["results"])  # no zone is more than 14 h ahead of UTC
+    assert all(now < x["airingAt"] <= now + 7 * 86400 + 14 * 3600 for x in week["results"])
+    airings = [x["airingAt"] for x in week["results"]]
+    assert airings == sorted(airings)
+    assert all("description" in x for x in full["results"])
+
+
+def test_schedule_window_timezone(client, aniserve):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    for period in ("today", "thisweek"):
+        for tz in ("UTC", "Asia/Tokyo", "Pacific/Kiritimati", "America/Los_Angeles"):
+            end = aniserve.window_end(period, tz); now = datetime.now(ZoneInfo(tz))
+            assert end.tzinfo is not None and end > now
+            assert end.hour == end.minute == end.second == 0  # midnight in that zone
+            assert (end.weekday() == 0) if period == "thisweek" else (end - now).total_seconds() <= 86400
+    # accepted under both the documented name and rejected when unknown
+    assert get(client, "/schedule/today", timezone="Asia/Tokyo").status_code == 200
+    assert get(client, "/schedule/thisweek", timezone="Asia/Tokyo").status_code == 200
+    for path in ("/schedule/today", "/schedule/thisweek"):
+        r = get(client, path, timezone="Mars/Olympus")
+        assert r.status_code == 400 and "Unknown timezone" in r.json()["detail"]

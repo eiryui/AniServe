@@ -57,8 +57,9 @@ def media(rng, i, ids):
                           "coverImage": {"large": f"https://img.example/c/{t}-l.jpg", **({"color": "#112233"} if j % 2 else {})}, "bannerImage": None, "isAdult": t % 13 == 0 and t < 8_000_000,
                           "format": "TV" if j != 3 else "MANGA", "type": "ANIME" if j != 3 else "MANGA", "status": "FINISHED", "episodes": 12, "chapters": None, "meanScore": 72, "averageScore": 73, "popularity": 500, "startDate": {"year": 1999, "month": 4, "day": 1}}})
     studios = [{"id": i % 50, "name": f"Studio {i % 50}", "isAnimationStudio": True, "siteUrl": f"https://anilist.co/studio/{i % 50}"}, {"id": 900 + i % 5, "name": f"Producer {i % 5}", "isAnimationStudio": False, "siteUrl": None}]
+    # bannerImage below is a URL, an empty string or null by turns: /spotlight skips the last two
     m = {"id": i, "idMal": i + 1000 if i % 2 else None, "title": title(rng, i), "description": f"Synopsis for {i}. <br>Second line.", "coverImage": cover(i, i % 7 != 0),
-         "bannerImage": f"https://img.example/b/{i}.jpg" if i % 3 == 0 else None, "format": rng.choice(FORMATS), "season": rng.choice(SEASONS) if year else None, "seasonYear": year,
+         "bannerImage": [f"https://img.example/b/{i}.jpg", "", None][(i // 3) % 3], "format": rng.choice(FORMATS), "season": rng.choice(SEASONS) if year else None, "seasonYear": year,
          "episodes": rng.choice([None, 1, 12, 13, 24, 50]), "duration": rng.choice([None, 24, 95]), "status": status,
          "averageScore": rng.choice([None, rng.randint(40, 95)]), "meanScore": rng.choice([None, rng.randint(40, 95)]), "popularity": rng.randint(10, 400000) if i % 17 else None,
          "favourites": rng.randint(0, 90000), "trending": rng.choice([0, 0, rng.randint(1, 900)]), "genres": rng.sample(GENRES, rng.randint(0, 4)) + (["Hentai"] if adult else []),

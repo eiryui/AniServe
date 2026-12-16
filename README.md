@@ -6,7 +6,7 @@
 
 **Your AniList database, served as a REST API.**
 
-[![Version](https://img.shields.io/badge/version-1.6.3-6fe3ff?style=for-the-badge)](#)
+[![Version](https://img.shields.io/badge/version-1.7.0-6fe3ff?style=for-the-badge)](#)
 [![Python](https://img.shields.io/badge/python-3.11%2B-8f82ff?style=for-the-badge&logo=python&logoColor=white)](#quickstart)
 [![FastAPI](https://img.shields.io/badge/FastAPI-async-7df0b8?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-read--only-2a6cff?style=for-the-badge&logo=postgresql&logoColor=white)](#the-database)
@@ -39,7 +39,7 @@ AniServe does **not** fill the database, it only reads it. Restore a dump first,
 
 | Feature | Details |
 |---|---|
-| **Drop-in metadata API** | `/search`, `/filter`, `/multi-search`, `/trending`, `/popular`, `/recent`, `/upcoming`, `/spotlight`, `/schedule`, `/info/:id`, `/anime/:id/*`, `/suggestions`, `/genres`, `/tags`, `/list`. Response shapes match the Eiryui and Miruro API routes. |
+| **Drop-in metadata API** | `/search`, `/filter`, `/multi-search`, `/trending`, `/popular`, `/recent`, `/upcoming`, `/spotlight`, `/schedule`, `/schedule/today`, `/schedule/thisweek`, `/info/:id`, `/anime/:id/*`, `/suggestions`, `/genres`, `/tags`, `/list`. Response shapes match the Eiryui and Miruro API routes. |
 | **Per-IP rate limit** | Fixed-window limit with JSON `429` responses and `X-RateLimit-*` headers. |
 | **Compression** | Brotli with a gzip fallback. |
 | **Resilient startup** | If the database is not reachable yet, AniServe keeps retrying in the background instead of serving `503` until you restart it. |
@@ -197,8 +197,10 @@ All routes are `GET`. Collections take `page` (default `1`, minimum 1) and `per_
 | `/popular` | Sorted by popularity. |
 | `/recent` | Currently releasing titles, newest start date first. |
 | `/upcoming` | Titles with status `NOT_YET_RELEASED`. |
-| `/spotlight` | The 10 trending titles as `{ "results": [...] }`, with no pagination fields. |
+| `/spotlight` | The 10 most trending titles that have a banner image, as `{ "results": [...] }`, with no pagination fields. Titles without a banner are skipped. |
 | `/schedule` | Upcoming airings, soonest first, one entry per title for its next episode. See [response shapes](#response-shapes). |
+| `/schedule/today` | The same items and order as `/schedule`, limited to airings before the end of today in the `timezone` you pass (an IANA name such as `Asia/Tokyo`, default `UTC`; an unknown name returns `400`). Episodes that already aired today are not included, because the database only keeps each title's next episode. |
+| `/schedule/thisweek` | Like `/schedule/today`, up to Sunday midnight (the week runs Monday to Sunday) in the chosen `timezone`. |
 
 ### Detail pages
 
@@ -225,7 +227,7 @@ All routes are `GET`. Collections take `page` (default `1`, minimum 1) and `per_
 
 ## Response shapes
 
-**Collections** (`/search`, `/filter`, `/multi-search`, `/trending`, `/popular`, `/recent`, `/upcoming`, `/schedule`):
+**Collections** (`/search`, `/filter`, `/multi-search`, `/trending`, `/popular`, `/recent`, `/upcoming`, `/schedule`, `/schedule/today`, `/schedule/thisweek`):
 
 ```json
 {
@@ -237,9 +239,9 @@ All routes are `GET`. Collections take `page` (default `1`, minimum 1) and `per_
 }
 ```
 
-Collection items use the slim list shape (no description, characters, relations or recommendations; main studios only). Every `coverImage` in every response, including those inside relations and recommendations, carries `large`, `color` and (where available) `extraLarge`. Use `/info/{id}` for the full record.
+Collection items use the slim list shape (no characters, relations or recommendations; main studios only). `/trending`, `/popular`, `/recent` and `/upcoming` leave out `tags`, `/spotlight` and `/schedule` add the `description`, and every collection route keeps `coverImage.color` for tinting cards. `/search`, `/filter` and `/multi-search` keep `tags`. Use `/info/{id}` for the full record.
 
-**`/schedule`** items include the Miruro list fields plus `next_episode`, `airingAt` (unix seconds) and `timeUntilAiring` (seconds), With `API_STRICT_MIRURO_SHAPE=false` (the default is `true`) each item also gets the flat fields `color` (cover accent colour), `banner` (banner image URL) and `synopsis` (description).
+**`/schedule`**, **`/schedule/today`** and **`/schedule/thisweek`** items include the Miruro list fields plus `description`, `next_episode`, `airingAt` (unix seconds) and `timeUntilAiring` (seconds), With `API_STRICT_MIRURO_SHAPE=false` (the default is `true`) each item also gets the flat fields `color` (cover accent colour), `banner` (banner image URL) and `synopsis` (description).
 
 **Detail routes** return `characters`, `relations` or `recommendations` arrays inside their own envelopes. `/anime/{id}/relations` also returns the show's `id` and `title`.
 
