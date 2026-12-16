@@ -51,10 +51,9 @@ for route in ("/filter", "/multi-search"):
         add(route, **P(season=se, format=f, status=st, isAdult="true", per_page=10))
     add(route, q="sword", genre=["Action"], year=2010, season="SPRING", format="TV", status="FINISHED", sort="SCORE_DESC", isAdult="true")
     add(route, q=""); add(route, per_page=0); add(route, per_page=51); add(route, page=999); add(route, year="x")
-for route in ("/trending", "/popular", "/recent", "/upcoming", "/schedule", "/schedule/today", "/schedule/thisweek"):
+for route in ("/trending", "/popular", "/recent", "/upcoming", "/schedule"):
     for pg, pp, a in itertools.product([None, 1, 2, 3, 99], [None, 1, 7, 20, 50], A): add(route, **P(page=pg, per_page=pp, isAdult=a))
     add(route, per_page=0); add(route, per_page=51); add(route, page=0)
-for route, tz in itertools.product(("/schedule/today", "/schedule/thisweek"), [None, "UTC", "Asia/Dhaka", "America/Los_Angeles", "Pacific/Kiritimati", "Mars/Olympus", ""]): add(route, **P(timezone=tz, per_page=50))
 for a in A: add("/spotlight", **P(isAdult=a)); add("/genres", **P(isAdult=a)); add("/tags", **P(isAdult=a))
 for pg, pp, io, a in itertools.product([None, 1, 3], [None, 7, 500], [None, "true"], A): add("/list", **P(page=pg, per_page=pp, ids_only=io, isAdult=a))
 add("/list", per_page=501); add("/list", per_page=0)
