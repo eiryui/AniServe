@@ -272,7 +272,12 @@ body{background:radial-gradient(120% 60% at 70% 0%,#1a0f38 0,transparent 60%),va
 .halo{position:absolute;left:70%;top:50%;width:var(--hs,40rem);height:var(--hs,40rem);margin:calc(var(--hs,40rem)/-2) 0 0 calc(var(--hs,40rem)/-2);border-radius:50%;background:radial-gradient(closest-side,rgba(139,92,246,.44),rgba(139,92,246,.16) 55%,transparent);pointer-events:none;will-change:transform,opacity}
 .ring-wrap{position:absolute;left:70%;top:50%;width:0;height:0;transform-style:preserve-3d;perspective:var(--persp,1500px);perspective-origin:0 0;will-change:transform}
 .ring{position:absolute;inset:0;transform-style:preserve-3d;--R:16rem;--cw:6rem;transform:rotateX(-28deg) rotateY(20deg)}
-.pc{position:absolute;left:calc(var(--cw)/-2);top:calc(var(--cw)*-.75);width:var(--cw);height:calc(var(--cw)*1.5);transform-style:preserve-3d;transform:rotateY(calc(var(--i)*25.714deg)) translateZ(var(--R))}
+/* --step (360 / card count) is set by scene.js, so the cards always cover the whole circle. --lean swings the bottom of every card outwards while the ring spins fast. */
+.pc{position:absolute;left:calc(var(--cw)/-2);top:calc(var(--cw)*-.75);width:var(--cw);height:calc(var(--cw)*1.5);transform-style:preserve-3d;transform-origin:50% 0;transform:rotateY(calc(var(--i)*var(--step,25.714deg))) translateZ(var(--R)) rotateX(var(--lean,0deg))}
+/* depth shading: the farther round the back of the ring a card is, the darker it gets (--near is 1 at the front, 0 at the back) */
+.pc .f::after{content:"";position:absolute;inset:0;background:#07040f;opacity:calc((1 - var(--near,1))*.42);pointer-events:none}
+/* the orbit the cards travel on, drawn on the floor under them: its ellipse shows the ring is round */
+.floor{position:absolute;left:calc(var(--R)*-1.32);top:calc(var(--R)*-1.32);width:calc(var(--R)*2.64);height:calc(var(--R)*2.64);border-radius:50%;pointer-events:none;transform:translateY(calc(var(--cw)*.8)) rotateX(90deg);opacity:var(--fade,1);background:radial-gradient(closest-side,rgba(139,92,246,.26),rgba(139,92,246,.09) 45%,rgba(139,92,246,.07) 68%,rgba(196,170,255,.6) 75.8%,rgba(139,92,246,.14) 79%,transparent 100%)}
 .pc>div{position:absolute;inset:0}.pc .f{opacity:calc(var(--fade,1)*var(--edge,1))}.pc .b{transform:rotateY(180deg);filter:brightness(.45) saturate(.8)}
 
 /* poster face: everything inside scales with the card (cqw = 1% of the card's own width), on the ring and in the tunnel alike */

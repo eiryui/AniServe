@@ -9,8 +9,10 @@ Made by AziF. Released under the MIT License (see LICENSE).
 import asyncio, json, logging, math, os, re, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 import psycopg2
 import psycopg2.errors
@@ -139,7 +141,7 @@ class ApiRateLimiter:
             retry_after = max(1, int(self.window - (now - started)))
             return count <= self.limit, remaining, retry_after
 
-APP_VERSION = "1.6.3"
+APP_VERSION = "1.7.0"
 BASE_DIR = Path(__file__).resolve().parent
 UI_DIR = BASE_DIR / "ui"
 CATALOG_FILE = BASE_DIR / "genres-tags.js"
@@ -280,14 +282,15 @@ def fresh_airing(x,now=None):
     a=x.get("nextAiringEpisode")
     if isinstance(a,dict) and a.get("airingAt") is not None:x["nextAiringEpisode"]={**a,"timeUntilAiring":max(0,a["airingAt"]-(now or int(time.time())))}
     return x
-def slim(x):
-    """The slim list shape (same fields as Miruro's list routes): no description, characters, relations or recommendations, and main studios only."""
+def slim(x,tags=True,description=False,color=False):
+    """The slim list shape (same fields as Miruro's list routes): no description, characters, relations or recommendations, and main studios only. tags=False also leaves out the tags field (collection routes); description=True adds the description (/spotlight, /schedule); color=True keeps coverImage.color even in the strict shape (collection routes)."""
     cover=x.get("coverImage")or{}
     main=x.get("mainStudios")
     if main is None:  # record not refreshed since main studios were stored: animation studios are the closest match
         main={"nodes":[{"name":m.get("name"),"isAnimationStudio":m.get("isAnimationStudio")} for m in (x.get("studios")or{}).get("nodes")or[] if m.get("isAnimationStudio")]}
-    out={k:x[k] for k in LIST_KEYS if k in x}
-    out["coverImage"]={k:cover[k] for k in (("large","extraLarge") if STRICT else ("large","extraLarge","color")) if k in cover}
+    out={k:x[k] for k in LIST_KEYS if k in x and (tags or k!="tags")}
+    if description:out["description"]=x.get("description")
+    out["coverImage"]={k:cover[k] for k in (("large","extraLarge","color") if color or not STRICT else ("large","extraLarge")) if k in cover}
     out["studios"]=main
     return ordered(fresh_airing(out))
 # Strict Miruro shape (API_STRICT_MIRURO_SHAPE, default on): every route returns exactly the fields Miruro's live-AniList route returns.
@@ -339,7 +342,7 @@ def fill_colors(items):
         for i,color in c.fetchall():
             for cover in nodes[i]:cover["color"]=color
 
-def rows(where,params,order,page,n,adult=False,shape="full"):
+def rows(where,params,order,page,n,adult=False,shape="full",tags=True,description=False,color=False):
     """shape: full (stored record), slim (list shape) or raw (stored record, adult links untouched)."""
     if not catalog.pool:raise HTTPException(503,"catalog database unavailable")
     if not adult:where=[*where,"is_adult = false"]
@@ -347,7 +350,7 @@ def rows(where,params,order,page,n,adult=False,shape="full"):
     with catalog.cursor() as c:
         c.execute("SELECT count(*) FROM anilist_catalog"+clause,params); total=c.fetchone()[0]
         c.execute(f"SELECT payload FROM anilist_catalog{clause} ORDER BY {order} LIMIT %s OFFSET %s",[*params,n,(page-1)*n]); result=[x[0] for x in c.fetchall()]
-    if shape=="slim":result=[slim(x) for x in result]
+    if shape=="slim":result=[slim(x,tags,description,color) for x in result]
     elif shape=="full":
         if not adult:hide_adult_links(result)
         fill_colors(result)
@@ -363,7 +366,7 @@ def sort_order(sort):
     if name=="ID":return f"id {direction}"
     tie="" if name=="POPULARITY" else "popularity DESC NULLS LAST,"
     return f"{SORT_COLUMNS[name]} {direction} NULLS LAST,{tie}id ASC"
-async def query(search=None,genre=None,tag=None,year=None,season=None,format=None,status=None,sort="POPULARITY_DESC",page=1,n=20,adult=False):
+async def query(search=None,genre=None,tag=None,year=None,season=None,format=None,status=None,sort="POPULARITY_DESC",page=1,n=20,adult=False,tags=True,description=False,color=False,banner=False):
     where=[];p=[]
     if search and search.strip():
         # Every word must appear somewhere in the titles/synonyms, in any order, so
@@ -373,8 +376,9 @@ async def query(search=None,genre=None,tag=None,year=None,season=None,format=Non
         if val is not None:where.append(col+" %s");p.append(val)
     if genre:where.append("genres @> %s");p.append(genre if isinstance(genre,list) else [genre])
     if tag:where.append("tags @> %s");p.append(tag if isinstance(tag,list) else [tag])
+    if banner:where.append("NULLIF(payload->>'bannerImage','') IS NOT NULL")  # banner=True keeps only titles that have a banner image (a missing or empty bannerImage is left out)
     order=sort_order(sort)
-    return await asyncio.to_thread(rows,where,p,order,page,n,adult,"slim")
+    return await asyncio.to_thread(rows,where,p,order,page,n,adult,"slim",tags,description,color)
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def landing():
@@ -449,24 +453,24 @@ def PerPage(default,maximum=50):return Annotated[int,Query(ge=1,le=maximum,descr
 # Detail routes (characters / recommendations / relations): leave per_page out and the route returns everything it has in one response.
 OptPerPage=Annotated[int|None,Query(ge=1,le=50,description="Results per page, 1 to 50. Omit it to get every item in one response.")]
 @app.get("/search")
-async def search(query_:str=Query(...,alias="query"),page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False): return await query(search=query_,page=page,n=per_page,adult=is_adult)
+async def search(query_:str=Query(...,alias="query"),page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False): return await query(search=query_,page=page,n=per_page,adult=is_adult,color=True)
 @app.get("/multi-search")
-async def multi_search(q:str|None=Query(None,min_length=1),genre:list[str]|None=Query(None),tag:list[str]|None=Query(None),year:int|None=None,season:str|None=None,format:str|None=None,status:str|None=None,sort:str="POPULARITY_DESC",page:PageQ=1,per_page:PerPage(30)=30,is_adult:Adult=False): return await query(q,genre,tag,year,season,format,status,sort,page,per_page,adult=is_adult)
+async def multi_search(q:str|None=Query(None,min_length=1),genre:list[str]|None=Query(None),tag:list[str]|None=Query(None),year:int|None=None,season:str|None=None,format:str|None=None,status:str|None=None,sort:str="POPULARITY_DESC",page:PageQ=1,per_page:PerPage(30)=30,is_adult:Adult=False): return await query(q,genre,tag,year,season,format,status,sort,page,per_page,adult=is_adult,color=True)
 @app.get("/filter")
-async def filter(q:str|None=Query(None,min_length=1),genre:list[str]|None=Query(None),tag:list[str]|None=Query(None),year:int|None=None,season:str|None=None,format:str|None=None,status:str|None=None,sort:str="POPULARITY_DESC",page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False): return await query(q,genre,tag,year,season,format,status,sort,page,per_page,adult=is_adult)
+async def filter(q:str|None=Query(None,min_length=1),genre:list[str]|None=Query(None),tag:list[str]|None=Query(None),year:int|None=None,season:str|None=None,format:str|None=None,status:str|None=None,sort:str="POPULARITY_DESC",page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False): return await query(q,genre,tag,year,season,format,status,sort,page,per_page,adult=is_adult,color=True)
 @app.get("/suggestions")
 async def suggestions(query_:str=Query(...,alias="query",min_length=1),is_adult:Adult=False):
     data=await query(search=query_,page=1,n=8,adult=is_adult);return {"suggestions":[{"id":x["id"],"title":(x.get("title")or{}).get("english")or(x.get("title")or{}).get("romaji"),"title_romaji":(x.get("title")or{}).get("romaji"),"poster":(x.get("coverImage")or{}).get("large"),**({} if STRICT else {"coverImage":x.get("coverImage")or{}}),"format":x.get("format"),"status":x.get("status"),"year":(x.get("startDate")or{}).get("year"),"episodes":x.get("episodes")} for x in data["results"]]}
 @app.get("/trending")
-async def trending(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(sort="TRENDING_DESC",page=page,n=per_page,adult=is_adult)
+async def trending(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(sort="TRENDING_DESC",page=page,n=per_page,adult=is_adult,tags=False,color=True)
 @app.get("/popular")
-async def popular(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(page=page,n=per_page,adult=is_adult)
+async def popular(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(page=page,n=per_page,adult=is_adult,tags=False,color=True)
 @app.get("/recent")
-async def recent(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(status="RELEASING",sort="START_DATE_DESC",page=page,n=per_page,adult=is_adult)
+async def recent(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(status="RELEASING",sort="START_DATE_DESC",page=page,n=per_page,adult=is_adult,tags=False,color=True)
 @app.get("/upcoming")
-async def upcoming(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(status="NOT_YET_RELEASED",page=page,n=per_page,adult=is_adult)
+async def upcoming(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):return await query(status="NOT_YET_RELEASED",page=page,n=per_page,adult=is_adult,tags=False,color=True)
 @app.get("/spotlight")
-async def spotlight(is_adult:Adult=False):return {"results":(await query(sort="TRENDING_DESC",n=10,adult=is_adult))["results"]}
+async def spotlight(is_adult:Adult=False):return {"results":(await query(sort="TRENDING_DESC",n=10,adult=is_adult,tags=False,description=True,color=True,banner=True))["results"]}  # banner=True: the spotlight is a banner carousel, so only titles with a banner image qualify
 @app.get("/genres")
 async def genres(is_adult:Adult=False):
     """The fixed frontend-supported genre list (same as Miruro). Hentai only with isAdult=true."""
@@ -572,16 +576,36 @@ async def recommendations(anilist_id:int,response:Response,page:PageQ=1,per_page
     nodes,total,have,complete=await asyncio.to_thread(detail_window,media,"recommendations",*detail_bounds(page,per_page))
     return detail_response(response,page,per_page,total,have,complete,"recommendations",await asyncio.to_thread(finish_recs,nodes,is_adult),bare=True)
 def schedule_item(x,now):
-    """Miruro-compatible schedule entry: slim list fields plus next_episode / airingAt / timeUntilAiring (and flat color / banner / synopsis when API_STRICT_MIRURO_SHAPE is off)."""
+    """Miruro-compatible schedule entry: slim list fields plus description, next_episode / airingAt / timeUntilAiring (and flat color / banner / synopsis when API_STRICT_MIRURO_SHAPE is off)."""
     a=x.get("nextAiringEpisode")or{};airing=a.get("airingAt")
-    item=slim(x)
+    item=slim(x,tags=False,description=True,color=True)
     if not STRICT:item.update({"color":(x.get("coverImage")or{}).get("color"),"banner":x.get("bannerImage"),"synopsis":x.get("description")})
     item.update({"next_episode":a.get("episode"),"airingAt":airing,"timeUntilAiring":max(0,(airing or now)-now)})
     return item
-@app.get("/schedule")
-async def schedule(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):
-    """Upcoming airings, soonest first: one entry per title for its next episode."""
-    data=await asyncio.to_thread(rows,["next_airing_at > now()"],[],"next_airing_at ASC,id",page,per_page,is_adult,"raw")
+async def schedule_page(page,per_page,adult,end=None):
+    """Next-episode airings from now on, soonest first, optionally only those before `end`."""
+    where=["next_airing_at > now()"];params=[]
+    if end is not None:where.append("next_airing_at < %s");params.append(end)
+    data=await asyncio.to_thread(rows,where,params,"next_airing_at ASC,id",page,per_page,adult,"raw")
     now=int(time.time())
     data["results"]=[schedule_item(x,now) for x in data["results"]]
     return data
+def window_end(period,tz):
+    """End of the current day, or of the current Monday-to-Sunday week, in the given IANA time zone."""
+    try:zone=ZoneInfo(tz)
+    except Exception:raise HTTPException(400,f"Unknown timezone '{tz}'. Use an IANA name such as Asia/Dhaka.")
+    now=datetime.now(zone);midnight=now.replace(hour=0,minute=0,second=0,microsecond=0)
+    return midnight+timedelta(days=1) if period=="today" else midnight+timedelta(days=7-now.weekday())
+TzQ=Annotated[str,Query(alias="timezone",description="IANA time zone that decides where the day or week ends, e.g. Asia/Dhaka. Default UTC.")]
+@app.get("/schedule")
+async def schedule(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False):
+    """Upcoming airings, soonest first: one entry per title for its next episode."""
+    return await schedule_page(page,per_page,is_adult)
+@app.get("/schedule/today")
+async def schedule_today(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False,tz:TzQ="UTC"):
+    """Airings still to come today (until midnight in the chosen time zone), soonest first."""
+    return await schedule_page(page,per_page,is_adult,window_end("today",tz))
+@app.get("/schedule/thisweek")
+async def schedule_thisweek(page:PageQ=1,per_page:PerPage(20)=20,is_adult:Adult=False,tz:TzQ="UTC"):
+    """Airings still to come this week (until Sunday midnight in the chosen time zone), soonest first."""
+    return await schedule_page(page,per_page,is_adult,window_end("thisweek",tz))
