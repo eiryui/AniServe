@@ -141,7 +141,7 @@ class ApiRateLimiter:
             retry_after = max(1, int(self.window - (now - started)))
             return count <= self.limit, remaining, retry_after
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.7.1"
 BASE_DIR = Path(__file__).resolve().parent
 UI_DIR = BASE_DIR / "ui"
 CATALOG_FILE = BASE_DIR / "genres-tags.js"

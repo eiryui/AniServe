@@ -6,7 +6,7 @@
 
 **Your AniList database, served as a REST API.**
 
-[![Version](https://img.shields.io/badge/version-1.7.0-6fe3ff?style=for-the-badge)](#)
+[![Version](https://img.shields.io/badge/version-1.7.1-6fe3ff?style=for-the-badge)](#)
 [![Python](https://img.shields.io/badge/python-3.11%2B-8f82ff?style=for-the-badge&logo=python&logoColor=white)](#quickstart)
 [![FastAPI](https://img.shields.io/badge/FastAPI-async-7df0b8?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-read--only-2a6cff?style=for-the-badge&logo=postgresql&logoColor=white)](#the-database)
